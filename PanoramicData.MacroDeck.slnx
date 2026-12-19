@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PanoramicData.MacroDeck/PanoramicData.MacroDeck.csproj" />
+  <Project Path="PanoramicData.MacroDeck.Test/PanoramicData.MacroDeck.Test.csproj" />
+</Solution>
