@@ -46,6 +46,66 @@ jobs:
           ./artifacts/*.nupkg
           ./artifacts/*.snupkg
 
+  # Collects line coverage and publishes it to Codacy. Runs on the self-hosted
+  # pdl-public scale set: a fork pull request is untrusted code, so it has no dind,
+  # no privileged container, no hostPath and nothing shared between jobs.
+  coverage:
+    runs-on: [pdl-public]
+
+    env:
+      DOTNET_NOLOGO: 1
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      # The actions-runner image does not offer the Node version several of these
+      # actions request by default; without this they fail before their first step.
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0 # Nerdbank.GitVersioning needs the full history.
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      env:
+        # The runner user cannot write /usr/share/dotnet, the default install location.
+        DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+      with:
+        dotnet-version: '11.0.x'
+
+    - name: Build tests
+      run: dotnet build PanoramicData.MacroDeck.Test/PanoramicData.MacroDeck.Test.csproj --configuration Debug
+
+    # The test project is a Microsoft.Testing.Platform application, so coverage is
+    # collected by running the test executable directly with
+    # Microsoft.Testing.Extensions.CodeCoverage. Live tests skip without MACRODECK_LIVE=1.
+    - name: Run tests with coverage
+      run: >-
+        ./PanoramicData.MacroDeck.Test/bin/Debug/net11.0/PanoramicData.MacroDeck.Test
+        --coverage
+        --coverage-settings ${{ github.workspace }}/coverage.config
+        --coverage-output-format cobertura
+        --coverage-output coverage.cobertura.xml
+
+    # continue-on-error: a Codacy outage must not turn a passing test run red. An expired
+    # or missing project token fails silently, so check the step log for
+    # "Coverage received successfully".
+    - name: Upload coverage to Codacy
+      continue-on-error: true
+      uses: codacy/codacy-coverage-reporter-action@v1
+      with:
+        project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
+        coverage-reports: PanoramicData.MacroDeck.Test/bin/Debug/net11.0/TestResults/coverage.cobertura.xml
+
+    - name: Upload coverage artifact
+      if: always()
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage
+        path: PanoramicData.MacroDeck.Test/bin/Debug/net11.0/TestResults/coverage.cobertura.xml
+        retention-days: 7
+
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -75,3 +135,43 @@ jobs:
 
     - name: Push to NuGet
       run: dotnet nuget push ./artifacts/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json
+
+  codacy-gate:
+    # Fails the pull request unless Codacy Static Code Analysis finishes with success for its head commit.
+    # Require this one check in branch protection: its name is the job id, codacy-gate.
+    if: github.event_name == 'pull_request'
+    runs-on: [pdl-public]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read
+    steps:
+    - name: Wait for Codacy Static Code Analysis
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        deadline=$((SECONDS + 1500))
+        url="https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=Codacy%20Static%20Code%20Analysis&per_page=100"
+        while true; do
+          body=$(curl -sS --fail -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$url") || {
+            echo "::warning::The GitHub API call failed, retrying."
+            body=""
+          }
+          status=$(printf '%s' "$body" | grep -o '"status": *"[a-z_]*"' | head -n 1 | cut -d '"' -f 4)
+          conclusion=$(printf '%s' "$body" | grep -o '"conclusion": *"[a-z_]*"' | head -n 1 | cut -d '"' -f 4)
+          if [ "$status" = "completed" ]; then
+            if [ "$conclusion" = "success" ]; then
+              echo "Codacy Static Code Analysis succeeded for $HEAD_SHA."
+              exit 0
+            fi
+            echo "::error::Codacy Static Code Analysis finished with '$conclusion' for $HEAD_SHA. Open the Codacy check on this pull request for the new issues."
+            exit 1
+          fi
+          echo "Codacy Static Code Analysis: ${status:-not reported yet}"
+          if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "::error::Codacy did not report Static Code Analysis for $HEAD_SHA within 25 minutes. Check that the repository is enabled in Codacy."
+            exit 1
+          fi
+          sleep 30
+        done
