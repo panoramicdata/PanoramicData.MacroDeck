@@ -276,7 +276,7 @@ public class LiveTests(ITestOutputHelper output)
 		device.SetPanelBackground(MacroDeckImage.EncodePanel(device.Profile, panel));
 	}
 
-	// The wake first, as Theatre starts the device, so this also shows whether a background written after it shows.
+	// The wake first, as a host program starts the device, so this also shows whether a background written after it shows.
 	private static void WriteRuler(MacroDeckDevice device)
 	{
 		device.Start(100);
