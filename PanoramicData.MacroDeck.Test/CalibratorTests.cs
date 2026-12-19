@@ -155,9 +155,9 @@ public class CalibratorTests
 		calibrator.Handle(Press).Should().BeTrue();
 		_clock.Advance(TimeSpan.FromMilliseconds(300));
 		calibrator.Handle(Press).Should().BeFalse("the same press, bounced, must not confirm the next answer");
-		_clock.Advance(TimeSpan.FromMilliseconds(500));
-		calibrator.Handle(Press).Should().BeFalse("still within 600 ms of the bounced press");
-		_clock.Advance(TimeSpan.FromMilliseconds(700));
+		_clock.Advance(TimeSpan.FromMilliseconds(200));
+		calibrator.Handle(Press).Should().BeFalse("still within 600 ms of the press taken");
+		_clock.Advance(TimeSpan.FromMilliseconds(100));
 		calibrator.Handle(Press).Should().BeTrue();
 		calibrator.Answers.Should().Equal("Left5", "Top5");
 	}
@@ -205,42 +205,28 @@ public class CalibratorTests
 		deviceLeft.Should().BeLessThan(32);
 	}
 
-	private static bool IsYellow(SKColor c) => c.Red > 200 && c.Green > 200 && c.Blue < 80;
+	private static bool IsYellow(SKColor c) => c is { Red: > 200, Green: > 200, Blue: < 80 };
 
-	private static bool IsWhite(SKColor c) => c.Red > 200 && c.Green > 200 && c.Blue > 200;
+	private static bool IsWhite(SKColor c) => c is { Red: > 200, Green: > 200, Blue: > 200 };
 
-	private static bool IsCyan(SKColor c) => c.Red < 80 && c.Green > 200 && c.Blue > 200;
+	private static bool IsCyan(SKColor c) => c is { Red: < 80, Green: > 200, Blue: > 200 };
+
+	// The pixels in the rows from y0 up to y1, and in the columns from x0 up to x1.
+	private static IEnumerable<(int X, SKColor Colour)> Pixels(SKBitmap bitmap, int x0, int x1, int y0, int y1)
+	{
+		return Enumerable.Range(x0, x1 - x0).SelectMany(x => Enumerable.Range(y0, y1 - y0).Select(y => (x, bitmap.GetPixel(x, y))));
+	}
 
 	// The matching pixels in the rows from y0 up to y1.
 	private static int Count(SKBitmap bitmap, int y0, int y1, Func<SKColor, bool> match)
 	{
-		var count = 0;
-		for (var x = 0; x < bitmap.Width; x++)
-		{
-			for (var y = y0; y < y1; y++)
-			{
-				count += match(bitmap.GetPixel(x, y)) ? 1 : 0;
-			}
-		}
-
-		return count;
+		return Pixels(bitmap, 0, bitmap.Width, y0, y1).Count(p => match(p.Colour));
 	}
 
 	// The mean x of the matching pixels below the word, in the columns from x0 up to x1.
 	private static double CentreX(SKBitmap bitmap, int x0, int x1, Func<SKColor, bool> match)
 	{
-		List<int> xs = [];
-		for (var x = x0; x < x1; x++)
-		{
-			for (var y = 18; y < bitmap.Height; y++)
-			{
-				if (match(bitmap.GetPixel(x, y)))
-				{
-					xs.Add(x);
-				}
-			}
-		}
-
+		var xs = Pixels(bitmap, x0, x1, 18, bitmap.Height).Where(p => match(p.Colour)).Select(p => p.X).ToList();
 		xs.Should().NotBeEmpty();
 		return xs.Average();
 	}

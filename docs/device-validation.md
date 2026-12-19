@@ -108,6 +108,10 @@ the layout (the background) changes. Animation never writes flash. Whether the f
 content is not known, and was not tested, to save flash. A device that reconnects often (a bad cable, or missed
 keep-alives) spends more; if that shows up, raise it. A calibration costs two (section 5).
 
+A program that uses a black background writes none: the wake (DIS) already leaves one, so it passes no panel
+background and never sends LOG. That is the zero-flash default; a program that wants its own background pays the budget
+above.
+
 The host going to sleep stops the keep-alives, so the device resets and comes back when the host wakes: a reconnect,
 with its flash write, after every sleep of the computer it is plugged into.
 
@@ -141,12 +145,30 @@ are expected to match, or nearly, so no one needs to calibrate. Starting a devic
 the defaults cost no flash beyond the program's normal background write. The calibration is an optional override: a
 program can save `MacroDeckCalibrator.Windows()` per device (by serial number, say) and apply it with
 `MacroDeckPanel.WithWindows`; with nothing saved, it uses the defaults.
+
 ### Borders bleed
 
 Anything outside a window is hidden by the bezel. So `MacroDeckImage.Frames` paints each key's border over its window
 from every viewpoint and its slot together, grown by a bleed (6 pixels by default), and stops short of the next key.
 The border then fills the visible margin wherever the user sits, without exact calibration. Calibration matters only
 for fine detail placed exactly on a window edge.
+
+### Key icons
+
+A key image fills its 64x64 slot, but the window in front of it is offset differently from each viewpoint, so a full
+icon looks off-centre and its edges can be hidden. `MacroDeckIconFit` picks how an icon is placed
+(`MacroDeckIcon.Place`, or `MacroDeckDevice.SetKeyIcon` with the device's `IconFit` and `Viewpoint`):
+
+- `Centred`, the default: the icon is drawn smaller than the slot and moved by the key's offset for the viewpoint (the
+  window's centre less the slot's, `MacroDeckIcon.Offset`), so it looks centred from where the unit sits. Its side
+  (`MacroDeckIcon.CentredSize`) is the slot's less twice the largest offset of any key from any viewpoint, so at every
+  offset it stays in the slot and in the part of the window every viewpoint sees. For the SOOMFON SE the offsets are
+  about +6 pixels across for right-handed, 0 for front and -4 for left-handed, and 0 or 1 down, so the icon is 52x52.
+- `FullSlot`: the icon fills the whole slot, as before.
+
+The viewpoint is where the unit sits for the user: right-handed (to the left of the mouse, the default), front, or
+left-handed (to the right of the mouse). Draw keys `Centred` on black and take the viewpoint from your own
+setting (`RightHanded`, `Front` or `LeftHanded`).
 
 ### Calibration on the device
 

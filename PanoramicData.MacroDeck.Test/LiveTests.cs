@@ -12,7 +12,7 @@ namespace PanoramicData.MacroDeck.Test;
 /// allow-listed controller and nothing else. Close any vendor app first. MACRODECK_LIVE_LOG names a file each
 /// line is also appended to, and MACRODECK_LIVE_SECONDS sets how long the timed tests run.
 /// </summary>
-public class LiveTests(ITestOutputHelper output)
+public partial class LiveTests(ITestOutputHelper output)
 {
 	private static readonly SKColor[] Colours = [SKColors.Red, SKColors.Green, SKColors.Blue, SKColors.Yellow, SKColors.Magenta, SKColors.Cyan];
 
@@ -40,7 +40,8 @@ public class LiveTests(ITestOutputHelper output)
 			present = MacroDeckHid.Present();
 		}
 
-		return present.Count > 0 ? present[0] : throw new XunitException("No allow-listed controller is plugged in.");
+		Assert.True(present.Count > 0, "No allow-listed controller is plugged in.");
+		return present[0];
 	}
 
 	private static MacroDeckDevice OpenFirst()
@@ -135,7 +136,7 @@ public class LiveTests(ITestOutputHelper output)
 	public void Reports_identity()
 	{
 		var profile = FirstPresent();
-		foreach (var hid in DeviceList.Local.GetHidDevices(profile.VendorId, profile.ProductId).Where(d => d.VendorID == profile.VendorId && d.ProductID == profile.ProductId))
+		foreach (var hid in DeviceList.Local.GetHidDevices(profile.VendorId, profile.ProductId).Where(d => d.VendorID == profile.VendorId).Where(d => d.ProductID == profile.ProductId))
 		{
 			Log($"ID {profile.VendorId:X4}:{profile.ProductId:X4} path={hid.DevicePath}");
 			Log($"ID in={Describe(hid.GetMaxInputReportLength)} out={Describe(hid.GetMaxOutputReportLength)} feature={Describe(hid.GetMaxFeatureReportLength)} release={hid.ReleaseNumberBcd:X4}");
@@ -201,113 +202,19 @@ public class LiveTests(ITestOutputHelper output)
 	public void Survives_unplug_and_replug()
 	{
 		var profile = FirstPresent();
-		var until = DateTime.UtcNow.AddSeconds(Seconds(60));
 		Log("REPLUG unplug the controller, wait 5 seconds, plug it back in");
-		MacroDeckDevice? device = MacroDeckHid.Open(profile.VendorId, profile.ProductId);
-		Cue(device);
+		var state = new GuidedState(profile, MacroDeckHid.Open(profile.VendorId, profile.ProductId), true);
+		Cue(state.Device);
 		try
 		{
-			while (DateTime.UtcNow < until)
-			{
-				device = ReadOrReopen(device, profile);
-			}
+			Hold(state, () => false, TimeSpan.FromSeconds(Seconds(60)), null);
 		}
 		finally
 		{
-			device?.Dispose();
+			state.Device.Dispose();
 		}
 	}
 
-	// Reads once; on a failure, closes the device and retries opening it until it is back. Null while it is away.
-	private MacroDeckDevice? ReadOrReopen(MacroDeckDevice? device, MacroDeckProfile profile)
-	{
-		if (device is null)
-		{
-			Thread.Sleep(500);
-			return TryReopen(profile);
-		}
-
-		try
-		{
-			if (device.ReadRaw(250) is { } report)
-			{
-				LogReport(profile, report);
-			}
-
-			return device;
-		}
-		catch (Exception ex) when (ex is IOException or ObjectDisposedException or UnauthorizedAccessException)
-		{
-			Log($"REPLUG read failed: {ex.GetType().Name}: {ex.Message}");
-			device.Dispose();
-			return null;
-		}
-	}
-
-	private MacroDeckDevice? TryReopen(MacroDeckProfile profile)
-	{
-		try
-		{
-			var device = MacroDeckHid.Open(profile.VendorId, profile.ProductId);
-			device.Start(80);
-			DrawAll(device);
-			Log("REPLUG reopened and redrawn");
-			return device;
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-		{
-			return null;
-		}
-	}
-
-	private static void DrawMarkers(MacroDeckDevice device)
-	{
-		using var marker = new SKBitmap(device.Profile.KeyImageSize, device.Profile.KeyImageSize);
-		marker.Erase(SKColors.Magenta);
-		var jpeg = MacroDeckImage.Encode(device.Profile, marker);
-		for (var key = 0; key < device.Profile.LcdKeys; key++)
-		{
-			device.SetKeyImage(key, jpeg);
-		}
-	}
-
-	private static void WriteBackground(MacroDeckDevice device, SKBitmap panel)
-	{
-		device.SetPanelBackground(MacroDeckImage.EncodePanel(device.Profile, panel));
-	}
-
-	// The wake first, as a host program starts the device, so this also shows whether a background written after it shows.
-	private static void WriteRuler(MacroDeckDevice device)
-	{
-		device.Start(100);
-		using var ruler = MacroDeckCalibration.Ruler(device.Profile.Panel!);
-		WriteBackground(device, ruler);
-	}
-
-	private static void WriteWhite(MacroDeckDevice device)
-	{
-		using var white = MacroDeckImage.Frames(device.Profile.Panel!, SKColors.White, [SKColors.White]);
-		WriteBackground(device, white);
-		DrawAll(device);
-	}
-
-	// The calibration plan (MACRODECK_LIVE_PLAN=calibrate): two flash writes, the ruler and the restore. Only
-	// with the owner's approval: each write wears the device's flash. The ruler stays on show for the three viewpoints.
-	private static List<(string Say, Action<MacroDeckDevice>? Do)> CalibrationSteps()
-	{
-		const string Read = "one line per key: the lowest white digit you can see whole beside each yellow letter (top, right, bottom, left), such as A4 B3 C5 D4.";
-		return
-		[
-			("Flash write 1 of 2, after a wake: the ruler. Did it show at once? Then, from straight in front, " + Read, WriteRuler),
-			("From where a right-handed user sits (the device to the left of the mouse), " + Read, null),
-			("From where a left-handed user sits (the device to the right of the mouse), " + Read, null),
-			("Magenta squares are drawn in the key slots, over the ruler. From straight in front, one line per key: the highest white digit still whole between the square and each window edge, or none.", DrawMarkers),
-			("Flash write 2 of 2, the restore: plain white is written back as the panel background and the coloured keys are drawn. Does it look as it did before?", WriteWhite),
-			("Done: the device is released after this step. Anything else to note?", null),
-		];
-	}
-
-	// The remaining device checks and the input capture, one control per step.
 	private static List<(string Say, Action<MacroDeckDevice>? Do)> GuidedSteps()
 	{
 		List<(string, Action<MacroDeckDevice>?)> steps =
@@ -328,13 +235,9 @@ public class LiveTests(ITestOutputHelper output)
 		steps.AddRange(keys.Select(k => ($"Press the {k} LCD key, hold about a second, release.", (Action<MacroDeckDevice>?)null)));
 		string[] buttons = ["left", "middle", "right"];
 		steps.AddRange(buttons.Select(b => ($"Press the {b} round button, hold about a second, release.", (Action<MacroDeckDevice>?)null)));
-		foreach (var knob in new[] { "big knob (top right)", "bottom-left small knob", "bottom-right small knob" })
-		{
-			steps.Add(($"Press the {knob} in, hold about a second, release.", null));
-			steps.Add(($"Turn the {knob} ONE click anticlockwise.", null));
-			steps.Add(($"Turn the {knob} ONE click clockwise.", null));
-		}
-
+		string[] knobs = ["big knob (top right)", "bottom-left small knob", "bottom-right small knob"];
+		steps.AddRange(knobs.SelectMany(k => new[] { $"Press the {k} in, hold about a second, release.", $"Turn the {k} ONE click anticlockwise.", $"Turn the {k} ONE click clockwise." })
+			.Select(say => (say, (Action<MacroDeckDevice>?)null)));
 		steps.Add(("Turn the big knob THREE clicks clockwise, quickly.", null));
 		steps.Add(("Did anything type into Notepad, or did Caps Lock change, during the presses and turns?", null));
 		return steps;
@@ -346,22 +249,17 @@ public class LiveTests(ITestOutputHelper output)
 
 		public MacroDeckDevice Device { get; set; } = device;
 
-		// False for the calibration plan: a reconnect sends nothing, so no step (and no flash write) is ever repeated.
+		// False for the knob calibration: a reconnect sends nothing, so no flash write is ever repeated.
 		public bool RedrawOnReconnect { get; } = redraw;
 	}
 
-	// Waits for the trigger file, logging every report meanwhile; the device sends its own keep-alive. On a disconnect it
-	// reopens the controller and, unless told not to, redraws and redoes the step.
-	private bool AwaitTrigger(GuidedState state, string path, Action<MacroDeckDevice>? redo)
+	// Logs every report until done, such as when a trigger file appears; the device sends its own keep-alive. On a
+	// disconnect it reopens the controller and, unless told not to, redraws and redoes the step. False if time runs out.
+	private bool Hold(GuidedState state, Func<bool> done, TimeSpan limit, Action<MacroDeckDevice>? redo)
 	{
-		var until = DateTime.UtcNow.AddMinutes(90);
-		while (!File.Exists(path))
+		var until = DateTime.UtcNow + limit;
+		while (!done() && DateTime.UtcNow < until)
 		{
-			if (DateTime.UtcNow > until)
-			{
-				return false;
-			}
-
 			try
 			{
 				Drain(state.Device, TimeSpan.FromMilliseconds(200));
@@ -373,7 +271,7 @@ public class LiveTests(ITestOutputHelper output)
 			}
 		}
 
-		return true;
+		return done();
 	}
 
 	private void Reconnect(GuidedState state, Action<MacroDeckDevice>? redo)
@@ -385,14 +283,16 @@ public class LiveTests(ITestOutputHelper output)
 			try
 			{
 				state.Device = MacroDeckHid.Open(state.Profile.VendorId, state.Profile.ProductId);
-				if (state.RedrawOnReconnect)
+				if (!state.RedrawOnReconnect)
 				{
-					state.Device.Start(100);
-					DrawAll(state.Device);
-					redo?.Invoke(state.Device);
+					Log("RECONNECT reopened, nothing sent");
+					return;
 				}
 
-				Log(state.RedrawOnReconnect ? "RECONNECT reopened, step redrawn" : "RECONNECT reopened, nothing sent");
+				state.Device.Start(100);
+				DrawAll(state.Device);
+				redo?.Invoke(state.Device);
+				Log("RECONNECT reopened, step redrawn");
 				return;
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -404,32 +304,24 @@ public class LiveTests(ITestOutputHelper output)
 
 	/// <summary>
 	/// A guided session with no timers: each step is held until the file next-N appears in MACRODECK_LIVE_STEPS.
-	/// MACRODECK_LIVE_PLAN=calibrate runs the calibration (two flash writes) instead of the device checks.
 	/// </summary>
 	[Fact]
 	public void Runs_the_guided_session()
 	{
-		var folder = Environment.GetEnvironmentVariable("MACRODECK_LIVE_STEPS") ?? string.Empty;
-		Assert.SkipWhen(folder.Length == 0, "Set MACRODECK_LIVE_STEPS to the folder the trigger files appear in.");
+		var folder = StepsFolder();
 		var profile = FirstPresent();
-		var calibrate = Environment.GetEnvironmentVariable("MACRODECK_LIVE_PLAN") == "calibrate";
-		var state = new GuidedState(profile, MacroDeckHid.Open(profile.VendorId, profile.ProductId), !calibrate);
+		var state = new GuidedState(profile, MacroDeckHid.Open(profile.VendorId, profile.ProductId), true);
 		try
 		{
-			if (!calibrate)
-			{
-				// The device reports no input until it is woken. The calibration needs no input, and is drawn on the
-				// panel as it was at power-on.
-				state.Device.Start(100);
-			}
-
-			var steps = calibrate ? CalibrationSteps() : GuidedSteps();
+			// The device reports no input until it is woken.
+			state.Device.Start(100);
+			var steps = GuidedSteps();
 			for (var n = 1; n <= steps.Count; n++)
 			{
 				var (say, action) = steps[n - 1];
 				Log($"STEP {n} begin: {say}");
 				action?.Invoke(state.Device);
-				if (!AwaitTrigger(state, Path.Combine(folder, $"next-{n}"), action))
+				if (!Hold(state, () => File.Exists(Path.Combine(folder, $"next-{n}")), TimeSpan.FromMinutes(90), action))
 				{
 					Log($"STEP {n} no trigger for 90 minutes; closing");
 					return;
@@ -446,185 +338,10 @@ public class LiveTests(ITestOutputHelper output)
 		}
 	}
 
-	private static readonly (string Name, string Title, MacroDeckViewpoint Viewpoint)[] Rounds =
-	[
-		("rhand", "R-hand", MacroDeckViewpoint.RightHanded),
-		("front", "Front", MacroDeckViewpoint.Front),
-		("lhand", "L-hand", MacroDeckViewpoint.LeftHanded),
-	];
-
-	// The first trigger file in the folder from the names given, deleted so that it can be used again; null if none.
-	private static string? TakeTrigger(string folder, params string[] names)
-	{
-		foreach (var name in names)
-		{
-			var path = Path.Combine(folder, name);
-			if (File.Exists(path))
-			{
-				File.Delete(path);
-				return name;
-			}
-		}
-
-		return null;
-	}
-
-	// The key with the instructions: the bottom middle, which has no marker.
-	private const int InstructionKey = 4;
-
-	// Writes the ruler (a flash write unless it is on show).
-	private static void ShowRuler(MacroDeckDevice device)
-	{
-		using var ruler = MacroDeckCalibration.Ruler(device.Profile.Panel!);
-		device.SetPanelBackground(MacroDeckImage.EncodePanel(device.Profile, ruler));
-	}
-
-	// Shows where to put the device for a round on the instruction key.
-	private static void Place(MacroDeckDevice device, MacroDeckViewpoint viewpoint)
-	{
-		device.SetKeyImage(InstructionKey, MacroDeckCalibrator.PlacementKey(device.Profile, viewpoint));
-	}
-
-	private static void Instruct(MacroDeckDevice device, params string[] lines)
-	{
-		device.SetKeyImage(InstructionKey, MacroDeckCalibrator.TextKey(device.Profile, lines));
-	}
-
-	// Reads input, ignoring it unless a calibrator takes it; on a disconnect, reopens and wakes the device and writes the
-	// ruler again (one more flash write), then returns false so the caller can redraw.
-	private bool Pump(GuidedState state, MacroDeckCalibrator? calibrator)
-	{
-		try
-		{
-			foreach (var input in state.Device.ReadInput(250))
-			{
-				if (calibrator?.Handle(input) == true)
-				{
-					Log($"CAL {input.Control}#{input.Index} {input.Kind}: answers {string.Join(' ', calibrator.Answers)}, asking {calibrator.Current?.Name ?? "-"}{calibrator.Digit}");
-				}
-			}
-
-			return true;
-		}
-		catch (IOException ex)
-		{
-			Log($"DISCONNECT {ex.Message}");
-			Reconnect(state, null);
-			state.Device.Start(100);
-			ShowRuler(state.Device);
-			Log("RECONNECT woken and the ruler written again (a flash write)");
-			return false;
-		}
-	}
-
-	/// <summary>
-	/// The knob calibration on the device (<see cref="MacroDeckCalibrator"/>), driven by trigger files in
-	/// MACRODECK_LIVE_STEPS, each deleted when taken: next-1 wakes the device and writes the ruler; next-2, next-3
-	/// and next-4 start the right-handed, front and left-handed rounds; redo-rhand, redo-front and redo-lhand ask a round's
-	/// questions again with no flash write; restore writes plain white back; next-final releases the device. Between
-	/// rounds the knob is ignored.
-	/// </summary>
-	[Fact]
-	public void Runs_the_knob_calibration()
+	private static string StepsFolder()
 	{
 		var folder = Environment.GetEnvironmentVariable("MACRODECK_LIVE_STEPS") ?? string.Empty;
 		Assert.SkipWhen(folder.Length == 0, "Set MACRODECK_LIVE_STEPS to the folder the trigger files appear in.");
-		var profile = FirstPresent();
-		var state = new GuidedState(profile, MacroDeckHid.Open(profile.VendorId, profile.ProductId), false);
-		try
-		{
-			Log("KNOB holding before the ruler (flash write) until next-1");
-			if (!AwaitTrigger(state, Path.Combine(folder, "next-1"), null))
-			{
-				return;
-			}
-
-			File.Delete(Path.Combine(folder, "next-1"));
-			state.Device.Start(100);
-			ShowRuler(state.Device);
-			Place(state.Device, Rounds[0].Viewpoint);
-			Log("KNOB ruler written; waiting for next-2 (R-hand)");
-			var panel = profile.Panel!;
-			var started = 0;
-			var until = DateTime.UtcNow.AddMinutes(90);
-			while (DateTime.UtcNow < until)
-			{
-				var triggers = Rounds.Take(started).Select(r => "redo-" + r.Name).ToList();
-				if (started < Rounds.Length)
-				{
-					triggers.Add($"next-{started + 2}");
-				}
-
-				var trigger = TakeTrigger(folder, [.. triggers, "restore", "next-final"]);
-				if (trigger is null)
-				{
-					Pump(state, null);
-					continue;
-				}
-
-				until = DateTime.UtcNow.AddMinutes(90);
-				if (trigger == "next-final")
-				{
-					break;
-				}
-
-				if (trigger == "restore")
-				{
-					WriteWhite(state.Device);
-					Log("KNOB restore: plain white written (flash write) and keys drawn; next-final releases");
-					continue;
-				}
-
-				var round = trigger.StartsWith("redo-", StringComparison.Ordinal)
-					? Array.FindIndex(Rounds, r => "redo-" + r.Name == trigger)
-					: started++;
-				panel = RunRound(state, folder, round, panel);
-			}
-
-			Log("KNOB done; device released");
-		}
-		finally
-		{
-			state.Device.Dispose();
-		}
-	}
-
-	// One round: asks Left, Top, Right and Bottom until answered (redo-<name> starts it again), then logs and returns the panel with
-	// the round's windows, leaving DONE and the answers on the prompt key and where to put the device for the next round beside it.
-	private MacroDeckPanel RunRound(GuidedState state, string folder, int round, MacroDeckPanel panel)
-	{
-		var (name, _, viewpoint) = Rounds[round];
-		Log($"ROUND {name} START");
-		Instruct(state.Device, "Turn: digit", "Press: OK", "Left: back");
-		var calibrator = new MacroDeckCalibrator(state.Device);
-		calibrator.Begin();
-		while (!calibrator.Done)
-		{
-			if (TakeTrigger(folder, "redo-" + name) is not null)
-			{
-				Log($"ROUND {name} REDO");
-				calibrator.Begin();
-			}
-
-			if (!Pump(state, calibrator))
-			{
-				Instruct(state.Device, "Turn: digit", "Press: OK", "Left: back");
-				calibrator = new MacroDeckCalibrator(state.Device);
-				calibrator.Begin();
-			}
-		}
-
-		var windows = calibrator.Windows();
-		Log($"ROUND {name} COMPLETE answers {string.Join(' ', calibrator.Answers)} windows {string.Join(' ', windows.Select(w => $"({w.X},{w.Y},{w.Width},{w.Height})"))}");
-		if (round + 1 < Rounds.Length)
-		{
-			Place(state.Device, Rounds[round + 1].Viewpoint);
-		}
-		else
-		{
-			Instruct(state.Device, "Done", "Wait");
-		}
-
-		return calibrator.Apply(panel, viewpoint);
+		return folder;
 	}
 }

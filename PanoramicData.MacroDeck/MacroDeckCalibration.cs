@@ -44,13 +44,13 @@ public sealed record MacroDeckRulerMarker(MacroDeckEdge Edge, int Key, string Na
 public static class MacroDeckCalibration
 {
 	/// <summary>The number of digits per edge, 0 to 9.</summary>
-	public const int Digits = 10;
+	public static int Digits => 10;
 
 	/// <summary>The step between digits, in panel pixels: 3, so that digits large enough to read fit.</summary>
-	public const int Step = 3;
+	public static int Step => 3;
 
 	/// <summary>How far outside the estimated edge digit 0 is, in panel pixels; digit 9 is 13 inside.</summary>
-	public const int Reach = 14;
+	public static int Reach => 14;
 
 	// A digit's tick and the gap between it and the digit, in panel pixels.
 	private const int TickSpace = 2;
@@ -199,18 +199,14 @@ public static class MacroDeckCalibration
 		ArgumentNullException.ThrowIfNull(block);
 		ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
 		ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
-		var pitchX = columns == 1 ? 0.0 : (block.Width - width) / (double)(columns - 1);
-		var pitchY = rows == 1 ? 0.0 : (block.Height - height) / (double)(rows - 1);
-		List<MacroDeckRegion> windows = [];
-		for (var row = 0; row < rows; row++)
-		{
-			for (var column = 0; column < columns; column++)
-			{
-				windows.Add(new MacroDeckRegion(block.X + (int)Math.Round(column * pitchX), block.Y + (int)Math.Round(row * pitchY), width, height));
-			}
-		}
-
-		return windows;
+		// With one column or row, the pitch is never used: the only one is at the block's edge.
+		var pitchX = (block.Width - width) / (double)Math.Max(columns - 1, 1);
+		var pitchY = (block.Height - height) / (double)Math.Max(rows - 1, 1);
+		return [.. Enumerable.Range(0, rows * columns).Select(i => new MacroDeckRegion(
+			block.X + (int)Math.Round((i % columns) * pitchX),
+			block.Y + (int)Math.Round((i / columns) * pitchY),
+			width,
+			height))];
 	}
 
 	private static void Draw(SKCanvas canvas, SKFont font, string text, SKRectI bounds, SKPaint paint)
@@ -221,8 +217,7 @@ public static class MacroDeckCalibration
 
 	private static SKFont Font(float size)
 	{
-		var typeface = SKTypeface.FromFamilyName("Consolas", SKFontStyle.Bold) ?? SKTypeface.Default;
-		return new SKFont(typeface, size) { Edging = SKFontEdging.Antialias };
+		return new SKFont(MacroDeckFont.Typeface, size) { Edging = SKFontEdging.Antialias };
 	}
 
 	private static SKSizeI Measure(SKFont font, string text)
@@ -254,20 +249,17 @@ public static class MacroDeckCalibration
 		var row = window.Y + (window.Height / 2) - (2 * (size.Height + 1)) + ((digit % 4) * (size.Height + 1));
 		var tall = size.Height + TickSpace;
 		var wide = size.Width + TickSpace;
-		switch (edge)
+		var top = window.Y + inward;
+		var bottom = window.Y + window.Height - inward;
+		var left = window.X + inward;
+		var right = window.X + window.Width - inward;
+		return edge switch
 		{
-			case MacroDeckEdge.Top:
-				var top = window.Y + inward;
-				return (top, SKRectI.Create(column, top, size.Width, tall), SKRectI.Create(column, top, size.Width, 1));
-			case MacroDeckEdge.Bottom:
-				var bottom = window.Y + window.Height - inward;
-				return (bottom, SKRectI.Create(column, bottom - tall, size.Width, tall), SKRectI.Create(column, bottom - 1, size.Width, 1));
-			case MacroDeckEdge.Left:
-				var left = window.X + inward;
-				return (left, SKRectI.Create(left, row, wide, size.Height), SKRectI.Create(left, row, 1, size.Height));
-			default:
-				var right = window.X + window.Width - inward;
-				return (right, SKRectI.Create(right - wide, row, wide, size.Height), SKRectI.Create(right - 1, row, 1, size.Height));
-		}
+			MacroDeckEdge.Top => (top, SKRectI.Create(column, top, size.Width, tall), SKRectI.Create(column, top, size.Width, 1)),
+			MacroDeckEdge.Bottom => (bottom, SKRectI.Create(column, bottom - tall, size.Width, tall), SKRectI.Create(column, bottom - 1, size.Width, 1)),
+			MacroDeckEdge.Left => (left, SKRectI.Create(left, row, wide, size.Height), SKRectI.Create(left, row, 1, size.Height)),
+			_ => (right, SKRectI.Create(right - wide, row, wide, size.Height), SKRectI.Create(right - 1, row, 1, size.Height)),
+		};
+
 	}
 }

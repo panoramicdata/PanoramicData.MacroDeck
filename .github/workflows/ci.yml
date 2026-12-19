@@ -79,8 +79,6 @@ jobs:
     # The test project is a Microsoft.Testing.Platform application, so coverage is
     # collected by running the test executable directly with
     # Microsoft.Testing.Extensions.CodeCoverage. Live tests skip without MACRODECK_LIVE=1.
-    # The pdl-public image has no system fonts, so the tests that read drawn text back cannot pass there;
-    # they run in the build job on a GitHub-hosted runner, which has fonts.
     - name: Run tests with coverage
       run: >-
         ./PanoramicData.MacroDeck.Test/bin/Debug/net11.0/PanoramicData.MacroDeck.Test
@@ -88,9 +86,6 @@ jobs:
         --coverage-settings ${{ github.workspace }}/coverage.config
         --coverage-output-format cobertura
         --coverage-output coverage.cobertura.xml
-        --filter-not-method "*CalibrationTests.The_names_and_digits_are_readable"
-        --filter-not-method "*CalibrationTests.The_ruler_draws_white_digits_and_ticks_and_yellow_names_on_black"
-        --filter-not-method "*CalibratorTests.Each_round_has_a_placement_diagram_with_its_word"
 
     # continue-on-error: a Codacy outage must not turn a passing test run red. An expired
     # or missing project token fails silently, so check the step log for

@@ -33,7 +33,7 @@ public static class MacroDeckImage
 	}
 
 	/// <summary>How far, by default, a frame is drawn past the window edges, in panel pixels.</summary>
-	public const int DefaultBleed = 6;
+	public static int DefaultBleed => 6;
 
 	/// <summary>
 	/// A whole-panel bitmap: the background colour everywhere, and each key's frame colour (the colours repeat when there
@@ -41,18 +41,24 @@ public static class MacroDeckImage
 	/// slot in the middle, so the frame shows as a border around it. The bezel hides whatever is outside a window, so the
 	/// bleed fills the visible border wherever the user sits, without exact calibration. The caller disposes the bitmap.
 	/// </summary>
-	public static SKBitmap Frames(MacroDeckPanel panel, SKColor background, IReadOnlyList<SKColor> frames, int bleed = DefaultBleed)
+	public static SKBitmap Frames(MacroDeckPanel panel, SKColor background, IReadOnlyList<SKColor> colours)
+	{
+		return Frames(panel, background, colours, DefaultBleed);
+	}
+
+	/// <summary>The frames (<see cref="Frames(MacroDeckPanel, SKColor, IReadOnlyList{SKColor})"/>) with the bleed given, in panel pixels.</summary>
+	public static SKBitmap Frames(MacroDeckPanel panel, SKColor background, IReadOnlyList<SKColor> colours, int bleed)
 	{
 		ArgumentNullException.ThrowIfNull(panel);
-		ArgumentNullException.ThrowIfNull(frames);
-		ArgumentOutOfRangeException.ThrowIfZero(frames.Count);
+		ArgumentNullException.ThrowIfNull(colours);
+		ArgumentOutOfRangeException.ThrowIfZero(colours.Count);
 		ArgumentOutOfRangeException.ThrowIfNegative(bleed);
 		var bitmap = new SKBitmap(panel.Width, panel.Height);
 		using var canvas = new SKCanvas(bitmap);
 		canvas.Clear(background);
 		for (var key = 0; key < panel.Keys.Count; key++)
 		{
-			using var paint = new SKPaint { Color = frames[key % frames.Count] };
+			using var paint = new SKPaint { Color = colours[key % colours.Count] };
 			canvas.DrawRect(FrameArea(panel, key, bleed), paint);
 		}
 
@@ -61,10 +67,16 @@ public static class MacroDeckImage
 	}
 
 	/// <summary>
-	/// Where <see cref="Frames"/> paints a key's frame: its window from every viewpoint and its slot, together, grown by
+	/// Where <see cref="Frames(MacroDeckPanel, SKColor, IReadOnlyList{SKColor})"/> paints a key's frame: its window from every viewpoint and its slot, together, grown by
 	/// the bleed on every side.
 	/// </summary>
-	public static SKRect FrameArea(MacroDeckPanel panel, int key, int bleed = DefaultBleed)
+	public static SKRect FrameArea(MacroDeckPanel panel, int key)
+	{
+		return FrameArea(panel, key, DefaultBleed);
+	}
+
+	/// <summary>Where a key's frame is painted with the bleed given, in panel pixels.</summary>
+	public static SKRect FrameArea(MacroDeckPanel panel, int key, int bleed)
 	{
 		ArgumentNullException.ThrowIfNull(panel);
 		var slot = panel.Keys[key].Slot;

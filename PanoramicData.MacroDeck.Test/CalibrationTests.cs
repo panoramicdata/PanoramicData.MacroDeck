@@ -48,6 +48,15 @@ public class CalibrationTests
 	}
 
 	[Fact]
+	public void Text_is_drawn_in_the_embedded_font_which_has_every_printable_ascii_character()
+	{
+		var typeface = MacroDeckFont.Typeface;
+		typeface.FamilyName.Should().Be("MacroDeck Mono");
+		using var font = new SKFont(typeface, 16);
+		font.ContainsGlyphs(new string([.. Enumerable.Range(0x20, 0x5F).Select(c => (char)c)])).Should().BeTrue();
+	}
+
+	[Fact]
 	public void The_names_and_digits_are_readable()
 	{
 		MacroDeckCalibration.Markers(Panel).Should().OnlyContain(m => m.NameBounds.Height >= 9);
@@ -74,25 +83,14 @@ public class CalibrationTests
 		foreach (var code in MacroDeckCalibration.Codes(Panel))
 		{
 			var (tick, box) = (code.Tick, code.Bounds);
-			switch (code.Edge)
+			var (actual, from, to) = code.Edge switch
 			{
-				case MacroDeckEdge.Top:
-					(tick.Top, tick.Height, tick.Left, tick.Right).Should().Be((code.Outer, 1, box.Left, box.Right));
-					box.Top.Should().Be(code.Outer);
-					break;
-				case MacroDeckEdge.Bottom:
-					(tick.Bottom, tick.Height, tick.Left, tick.Right).Should().Be((code.Outer, 1, box.Left, box.Right));
-					box.Bottom.Should().Be(code.Outer);
-					break;
-				case MacroDeckEdge.Left:
-					(tick.Left, tick.Width, tick.Top, tick.Bottom).Should().Be((code.Outer, 1, box.Top, box.Bottom));
-					box.Left.Should().Be(code.Outer);
-					break;
-				default:
-					(tick.Right, tick.Width, tick.Top, tick.Bottom).Should().Be((code.Outer, 1, box.Top, box.Bottom));
-					box.Right.Should().Be(code.Outer);
-					break;
-			}
+				MacroDeckEdge.Top => ((tick.Top, tick.Height, tick.Left, tick.Right, box.Top), box.Left, box.Right),
+				MacroDeckEdge.Bottom => ((tick.Bottom, tick.Height, tick.Left, tick.Right, box.Bottom), box.Left, box.Right),
+				MacroDeckEdge.Left => ((tick.Left, tick.Width, tick.Top, tick.Bottom, box.Left), box.Top, box.Bottom),
+				_ => ((tick.Right, tick.Width, tick.Top, tick.Bottom, box.Right), box.Top, box.Bottom),
+			};
+			actual.Should().Be((code.Outer, 1, from, to, code.Outer), $"{code.Code}'s tick is one pixel at its measured position, along the digit, on the side facing the edge");
 		}
 	}
 
@@ -124,20 +122,13 @@ public class CalibrationTests
 		Lit(ruler, code.Bounds, p => p.Blue > 128).Should().BeGreaterThan(10);
 		Lit(ruler, code.Tick, p => p.Blue > 200).Should().Be(code.Tick.Width * code.Tick.Height);
 		var marker = MacroDeckCalibration.Markers(Panel).Single(m => m.Name == "Top");
-		Lit(ruler, marker.NameBounds, p => p.Red > 128 && p.Blue < 100).Should().BeGreaterThan(20);
+		Lit(ruler, marker.NameBounds, p => p is { Red: > 128, Blue: < 100 }).Should().BeGreaterThan(20);
 	}
 
-	private static int Lit(SKBitmap bitmap, SKRectI bounds, Func<SKColor, bool> lit)
+	private static int Lit(SKBitmap bitmap, SKRectI bounds, Func<SKColor, bool> match)
 	{
-		var count = 0;
-		for (var x = bounds.Left; x < bounds.Right; x++)
-		{
-			for (var y = bounds.Top; y < bounds.Bottom; y++)
-			{
-				count += lit(bitmap.GetPixel(x, y)) ? 1 : 0;
-			}
-		}
-
-		return count;
+		return Enumerable.Range(bounds.Left, bounds.Width)
+			.SelectMany(x => Enumerable.Range(bounds.Top, bounds.Height).Select(y => bitmap.GetPixel(x, y)))
+			.Count(match);
 	}
 }

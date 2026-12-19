@@ -39,8 +39,10 @@ public sealed class MacroDeckCalibrator
 	/// <summary>A calibration of the device's panel, timing presses on the clock given.</summary>
 	public MacroDeckCalibrator(MacroDeckDevice device, TimeProvider clock)
 	{
-		_device = device ?? throw new ArgumentNullException(nameof(device));
-		_clock = clock ?? throw new ArgumentNullException(nameof(clock));
+		ArgumentNullException.ThrowIfNull(device);
+		_device = device;
+		ArgumentNullException.ThrowIfNull(clock);
+		_clock = clock;
 		Panel = device.Profile.Panel ?? throw new ArgumentException($"The {device.Profile.Name} has no panel to calibrate.", nameof(device));
 		Questions = [.. new[] { MacroDeckEdge.Left, MacroDeckEdge.Top, MacroDeckEdge.Right, MacroDeckEdge.Bottom }
 			.Select(edge => new MacroDeckCalibrationQuestion(MacroDeckCalibration.KeyFor(Panel, edge), edge))];
@@ -49,7 +51,7 @@ public sealed class MacroDeckCalibrator
 	}
 
 	/// <summary>The digit each question starts at: the middle of the ruler, near the estimated edge.</summary>
-	public const int StartDigit = 5;
+	public static int StartDigit => 5;
 
 	/// <summary>A knob press this soon after the last one is ignored, so one press never confirms two answers.</summary>
 	public static TimeSpan PressInterval => TimeSpan.FromMilliseconds(600);
@@ -252,13 +254,17 @@ public sealed class MacroDeckCalibrator
 		return bitmap;
 	}
 
-	// Whether this press is too soon after the last; the time of every press counts, used or not.
+	// Whether this press is too soon after the last press taken; an ignored press does not move that time.
 	private bool Bounced()
 	{
 		var now = _clock.GetUtcNow();
-		var bounced = now - _lastPress < PressInterval;
+		if (now - _lastPress < PressInterval)
+		{
+			return true;
+		}
+
 		_lastPress = now;
-		return bounced;
+		return false;
 	}
 
 	// Draws the question on the prompt key, or DONE and the answers once every question is answered.
@@ -279,7 +285,7 @@ public sealed class MacroDeckCalibrator
 		{
 			canvas.Clear(SKColors.Black);
 			using var small = Fitted(name + "?", size * 0.35f, size * 0.95f);
-			using var large = new SKFont(Typeface(), size * 0.62f);
+			using var large = new SKFont(MacroDeckFont.Typeface, size * 0.62f);
 			using var yellow = new SKPaint { Color = SKColors.Yellow, IsAntialias = true };
 			using var white = new SKPaint { Color = SKColors.White, IsAntialias = true };
 			canvas.DrawText(name + "?", size / 2f, size * 0.32f, SKTextAlign.Center, small, yellow);
@@ -289,15 +295,10 @@ public sealed class MacroDeckCalibrator
 		return MacroDeckImage.Encode(profile, bitmap);
 	}
 
-	private static SKTypeface Typeface()
-	{
-		return SKTypeface.FromFamilyName("Consolas", SKFontStyle.Bold) ?? SKTypeface.Default;
-	}
-
 	// A font at the size given, or smaller so that the text fits the width.
 	private static SKFont Fitted(string text, float size, float width)
 	{
-		var font = new SKFont(Typeface(), size);
+		var font = new SKFont(MacroDeckFont.Typeface, size);
 		var measured = font.MeasureText(text);
 		if (measured > width)
 		{

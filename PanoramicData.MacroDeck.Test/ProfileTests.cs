@@ -26,7 +26,7 @@ public class ProfileTests
 	[InlineData("Mars Gaming MSD-TWO", 0x0B00, 0x1001, 2)]
 	public void Each_disabled_model_is_listed_unverified_with_its_protocol_defaults(string name, int vendor, int product, int protocol)
 	{
-		var profile = MacroDeckProfiles.All.Single(p => p.VendorId == vendor && p.ProductId == product);
+		var profile = MacroDeckProfiles.All.Where(p => p.VendorId == vendor).Single(p => p.ProductId == product);
 		profile.Name.Should().Be(name);
 		profile.Verified.Should().BeFalse();
 		(profile.Protocol, profile.PacketSize).Should().Be((protocol, 1024));

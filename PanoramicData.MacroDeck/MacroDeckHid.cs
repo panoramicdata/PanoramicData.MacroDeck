@@ -31,7 +31,7 @@ public static class MacroDeckHid
 		// The controller is a composite device: a vendor-defined collection that takes the packets, and a keyboard
 		// collection Windows keeps for itself. Only the collection whose output report fits a whole packet is used.
 		var candidates = DeviceList.Local.GetHidDevices(vendorId, productId)
-			.Where(d => d.VendorID == vendorId && d.ProductID == productId && TakesPackets(d, profile))
+			.Where(d => d.VendorID == vendorId).Where(d => d.ProductID == productId).Where(d => TakesPackets(d, profile))
 			.ToList();
 		var hid = (candidates.Count == 1 ? candidates[0] : candidates.FirstOrDefault(d => string.Equals(SerialOf(d), serial, StringComparison.OrdinalIgnoreCase)))
 			?? throw new IOException($"The {profile.Name} is not listed as a HID device.");

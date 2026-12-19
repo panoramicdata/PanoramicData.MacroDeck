@@ -1,3 +1,4 @@
+using SkiaSharp;
 using System.Security.Cryptography;
 
 namespace PanoramicData.MacroDeck;
@@ -29,6 +30,7 @@ public sealed class MacroDeckDevice : IDisposable
 	private readonly IMacroDeckTransport _transport;
 	private readonly Lock _write = new();
 	private readonly ITimer? _keepAlive;
+	private volatile Exception? _keepAliveFault;
 	private volatile bool _disposed;
 
 	/// <summary>Takes the transport; the device owns it and closes it. Sends the keep-alive every <see cref="DefaultKeepAliveInterval"/>.</summary>
@@ -40,8 +42,10 @@ public sealed class MacroDeckDevice : IDisposable
 	/// <summary>Takes the transport, and sends the keep-alive at the interval on the time provider's clock; a zero or infinite interval sends none.</summary>
 	public MacroDeckDevice(MacroDeckProfile profile, IMacroDeckTransport transport, TimeSpan keepAliveInterval, TimeProvider timeProvider)
 	{
-		Profile = profile ?? throw new ArgumentNullException(nameof(profile));
-		_transport = transport ?? throw new ArgumentNullException(nameof(transport));
+		ArgumentNullException.ThrowIfNull(profile);
+		Profile = profile;
+		ArgumentNullException.ThrowIfNull(transport);
+		_transport = transport;
 		ArgumentNullException.ThrowIfNull(timeProvider);
 		if (keepAliveInterval > TimeSpan.Zero && keepAliveInterval != Timeout.InfiniteTimeSpan)
 		{
@@ -55,8 +59,14 @@ public sealed class MacroDeckDevice : IDisposable
 	/// <summary>The model.</summary>
 	public MacroDeckProfile Profile { get; }
 
+	/// <summary>Where the unit sits for the user, which decides where a centred icon goes; right-handed by default.</summary>
+	public MacroDeckViewpoint Viewpoint { get; set; }
+
+	/// <summary>How <see cref="SetKeyIcon"/> places icons: centred by default.</summary>
+	public MacroDeckIconFit IconFit { get; set; }
+
 	/// <summary>The last failure of the keep-alive timer, or null. A failure usually means the controller was unplugged.</summary>
-	public Exception? KeepAliveFault { get; private set; }
+	public Exception? KeepAliveFault => _keepAliveFault;
 
 	/// <summary>
 	/// The SHA-256 (hex) of the panel background on show, or null when none has been written since the device was
@@ -101,6 +111,15 @@ public sealed class MacroDeckDevice : IDisposable
 	{
 		ArgumentNullException.ThrowIfNull(jpeg);
 		Send(MacroDeckCommands.Image(Profile, key, jpeg));
+	}
+
+	/// <summary>
+	/// Draws an LCD key from an icon of any size, placed as <see cref="IconFit"/> and <see cref="Viewpoint"/> say
+	/// (<see cref="MacroDeckIcon"/>), on black.
+	/// </summary>
+	public void SetKeyIcon(int key, SKBitmap icon)
+	{
+		SetKeyImage(key, MacroDeckIcon.Encode(Profile, key, icon, IconFit, Viewpoint));
 	}
 
 	/// <summary>Empties one LCD key by drawing <see cref="BlankKeyImage"/> in its slot; the background is untouched.</summary>
@@ -201,9 +220,10 @@ public sealed class MacroDeckDevice : IDisposable
 		{
 			KeepAlive();
 		}
-		catch (Exception ex) when (ex is IOException or ObjectDisposedException or UnauthorizedAccessException or InvalidOperationException)
+		catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException or UnauthorizedAccessException or InvalidOperationException)
 		{
-			KeepAliveFault = ex;
+			// A write timeout included: the timer runs on the thread pool, where a throw would end the process.
+			_keepAliveFault = ex;
 		}
 	}
 

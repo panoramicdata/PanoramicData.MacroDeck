@@ -18,7 +18,7 @@ public static class MacroDeckProfiles
 	/// model and a 320x240 panel. The rotation is 270 anticlockwise (90 clockwise), seen on the device (firmware 0002).
 	/// The panel windows were measured on a unit with the knob calibration on 2026-12-19, from three viewpoints,
 	/// right-handed the default. They are the defaults for every device of this model, so none needs calibrating; the
-	/// slots are from a photo. Borders drawn with a bleed (<see cref="MacroDeckImage.Frames"/>) do not need them exact
+	/// slots are from a photo. Borders drawn with a bleed (<see cref="MacroDeckImage.Frames(MacroDeckPanel, SkiaSharp.SKColor, IReadOnlyList{SkiaSharp.SKColor})"/>) do not need them exact
 	/// (docs/hardware/macrodeck-validation.md).
 	/// </remarks>
 	public static MacroDeckProfile SoomfonSe { get; } = new(
@@ -93,7 +93,7 @@ public static class MacroDeckProfiles
 	/// <summary>The verified profile with exactly this vendor and product id, or null. A vendor id alone never matches.</summary>
 	public static MacroDeckProfile? Find(int vendorId, int productId)
 	{
-		return Allowed.FirstOrDefault(p => p.VendorId == vendorId && p.ProductId == productId);
+		return Allowed.Where(p => p.VendorId == vendorId).FirstOrDefault(p => p.ProductId == productId);
 	}
 
 	/// <summary>Whether this exact vendor:product pair is on the allow-list.</summary>
@@ -104,7 +104,9 @@ public static class MacroDeckProfiles
 
 	private static MacroDeckProfile Disabled(string name, int vendor, int product, int protocol)
 	{
-		// Protocol 2 models take 60x60 images unrotated; protocol 3 models take 64x64 rotated by 90.
+		// Protocol 2 models take 60x60 images unrotated; protocol 3 models take 64x64 rotated by 90, as mirajazz has it.
+		// The SOOMFON SE, protocol 3, turned out to need 270 on the device (90 was upside down), so these may need 270 too.
+		// That is unconfirmed until one is tried, and they are never opened until then.
 		var v3 = protocol >= 3;
 		return new MacroDeckProfile(name, vendor, product, protocol, v3 ? 64 : 60, KeyImageRotation: v3 ? 90 : 0, LcdKeys: 6, Buttons: 3, Knobs: 3, N3Codes, Verified: false);
 	}

@@ -145,14 +145,17 @@ public class DeviceTests
 		clock.Timers.Should().BeEmpty();
 	}
 
-	[Fact]
-	public void A_keep_alive_failure_is_recorded_not_thrown()
+	[Theory]
+	[InlineData(typeof(IOException))]
+	[InlineData(typeof(TimeoutException))]
+	[InlineData(typeof(ObjectDisposedException))]
+	public void A_keep_alive_failure_is_recorded_not_thrown(Type fault)
 	{
 		var clock = new ManualTimeProvider();
-		var transport = new FakeTransport { WriteFault = new IOException("unplugged") };
+		var transport = new FakeTransport { WriteFault = (Exception)Activator.CreateInstance(fault, "unplugged")! };
 		using var device = new MacroDeckDevice(V3, transport, TimeSpan.FromSeconds(8), clock);
 		clock.Timers[0].Fire();
-		device.KeepAliveFault.Should().BeOfType<IOException>();
+		device.KeepAliveFault.Should().BeOfType(fault);
 	}
 
 	[Fact]
