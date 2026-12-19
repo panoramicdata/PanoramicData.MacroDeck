@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		Drives the cheap Stream Deck-style controllers made by Mirabox (SOOMFON, Ajazz, Basicolor and others) over plain USB
+		HID, with no vendor software. Clean-room: written from published protocol facts, not copied from any other implementation.
+	-->
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<RootNamespace>PanoramicData.MacroDeck</RootNamespace>
+		<IsPackable>true</IsPackable>
+		<PackageId>PanoramicData.MacroDeck</PackageId>
+		<Description>Drive SOOMFON, Ajazz and Mirabox N3-family macro keyboards (LCD keys, buttons and knobs) over USB HID with no vendor software.</Description>
+		<PackageTags>hid;usb;macro;streamdeck;soomfon;ajazz;mirabox</PackageTags>
+		<Owners>Panoramic Data Limited</Owners>
+		<PackageProjectUrl>https://github.com/panoramicdata/PanoramicData.MacroDeck</PackageProjectUrl>
+		<RepositoryUrl>https://github.com/panoramicdata/PanoramicData.MacroDeck</RepositoryUrl>
+		<RepositoryType>git</RepositoryType>
+		<PackageLicenseExpression>MIT</PackageLicenseExpression>
+		<PackageReadmeFile>README.md</PackageReadmeFile>
+		<PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+		<IncludeSymbols>true</IncludeSymbols>
+		<SymbolPackageFormat>snupkg</SymbolPackageFormat>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+		<None Include="README.md" Pack="true" PackagePath="" />
+		<EmbeddedResource Include="Fonts\MacroDeckMono-Bold.ttf" LogicalName="PanoramicData.MacroDeck.Fonts.MacroDeckMono-Bold.ttf" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="HidSharp" />
+		<PackageReference Include="SkiaSharp" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="PanoramicData.MacroDeck.Test" />
+	</ItemGroup>
+
+</Project>

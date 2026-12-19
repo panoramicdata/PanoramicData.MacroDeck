@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<OutputType>Exe</OutputType>
+		<UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+		<IsTestProject>true</IsTestProject>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<!-- CA2007: xUnit tests must not use ConfigureAwait(false) (xUnit1030). CA1707: test names use underscores. -->
+		<NoWarn>$(NoWarn);CA2007;CA1707</NoWarn>
+	</PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="AwesomeAssertions" />
+		<PackageReference Include="AwesomeAssertions.Analyzers">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+		</PackageReference>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" />
+		<PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" PrivateAssets="all" />
+		<PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+		<PackageReference Include="xunit.v3" />
+	</ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\PanoramicData.MacroDeck\PanoramicData.MacroDeck.csproj" />
+	</ItemGroup>
+	<ItemGroup>
+		<Using Include="AwesomeAssertions" />
+		<Using Include="Xunit" />
+	</ItemGroup>
+</Project>
